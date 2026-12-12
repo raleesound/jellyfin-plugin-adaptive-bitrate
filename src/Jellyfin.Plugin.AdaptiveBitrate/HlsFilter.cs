@@ -201,7 +201,7 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
             {
                 rungNo++;
                 var rungSession = string.IsNullOrEmpty(baseSession) ? null : baseSession + Sessions.RungSuffix + rungNo.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                var values = Overrides(rung, rungSession);
+                var values = Overrides(rung, rungSession, cfg.RungAudioBitrate);
                 var playlist = await RungPlaylist(context, d.MethodInfo, values).ConfigureAwait(false);
                 var found = playlist is null ? new List<Variant>() : MasterPlaylist.Variants(playlist);
                 added.AddRange(found);
@@ -239,7 +239,7 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
     }
 
     /// <summary>Paramètres d'une marche : débit, taille, vidéo jamais copiée.</summary>
-    private static Dictionary<string, object?> Overrides(Rung rung, string? session)
+    private static Dictionary<string, object?> Overrides(Rung rung, string? session, int audioCap = 0)
     {
         var o = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
@@ -248,6 +248,11 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
         ["videoBitRate"] = rung.VideoBitrate, ["maxHeight"] = rung.MaxHeight, ["maxWidth"] = rung.MaxWidth > 0 ? rung.MaxWidth : null, ["width"] = null, ["height"] = null,
         ["allowVideoStreamCopy"] = false, ["enableAutoStreamCopy"] = false, ["enableAdaptiveBitrateStreaming"] = false,
         };
+        if (audioCap > 0)
+        {
+            o["audioBitRate"] = Math.Clamp(audioCap, 64_000, 1_536_000);   // Jellyfin keeps the lower of this and the source's rate
+        }
+
         if (!string.IsNullOrEmpty(session))
         {
             o["playSessionId"] = session;   // own output files, so a switch really encodes the new rung
