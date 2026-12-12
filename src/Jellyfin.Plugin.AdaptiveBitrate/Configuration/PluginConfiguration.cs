@@ -47,6 +47,10 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     /// <summary>Nombre maximal de qualités proposées sous celle de départ.</summary>
     public int MaxRungs { get; set; } = 4;
 
+    /// <summary>Stop the previous rung's encode as soon as the player switches away. Off: Jellyfin's own idle timeout
+    /// (60 s without a request) reaps it, so a player that flips back finds it still running.</summary>
+    public bool StopPreviousRung { get; set; }
+
     /// <summary>Écart maximal entre deux qualités voisines, en rapport de débit (0,5 : chacune a au moins la moitié du débit de celle du dessus).</summary>
     public double Step { get; set; } = 0.5;
 

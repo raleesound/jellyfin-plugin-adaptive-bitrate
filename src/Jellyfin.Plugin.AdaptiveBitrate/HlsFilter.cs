@@ -332,7 +332,7 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
                 session.LastRung = requested;
             }
 
-            if (!string.IsNullOrEmpty(previous))
+            if (!string.IsNullOrEmpty(previous) && Plugin.Instance?.Configuration.StopPreviousRung == true)
             {
                 // never empty: an empty id would stop every encode of the device
                 _ = StopRung(Arg<string>(context, "deviceId") ?? string.Empty, previous);
