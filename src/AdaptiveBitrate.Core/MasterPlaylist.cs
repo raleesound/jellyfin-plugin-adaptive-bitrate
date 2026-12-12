@@ -63,7 +63,62 @@ public static class MasterPlaylist
     /// qui part de la première commence à la qualité choisie par Jellyfin). Une qualité dont l'adresse est déjà présente
     /// n'est pas répétée. Tout le reste de la playlist d'origine est gardé à sa place.
     /// </summary>
-    public static string Merge(string original, IEnumerable<Variant> added)
+    public static string Merge(string original, IEnumerable<Variant> added) => Merge(original, added, keepOriginalVariants: true);
+
+    /// <summary>
+    /// As <see cref="Merge(string, IEnumerable{Variant})"/>; with <paramref name="keepOriginalVariants"/> false the original
+    /// variants are dropped and the added ones take the first one's place (everything else stays where it was). Leaves out a
+    /// stream-copy variant, whose keyframe-cut segments do not line up with the rungs' 3 s segments: AVPlayer probes the
+    /// unaligned rungs, then falls back to the copy variant even when the link cannot carry it.
+    /// </summary>
+    public static string Merge(string original, IEnumerable<Variant> added, bool keepOriginalVariants)
+    {
+        if (keepOriginalVariants)
+        {
+            return MergeKeeping(original, added);
+        }
+
+        var extra = added.GroupBy(v => v.Uri, StringComparer.Ordinal).Select(g => g.First()).ToList();
+        var src = Lines(original);
+        var outp = new List<string>();
+        bool placed = false;
+        for (int i = 0; i < src.Count; i++)
+        {
+            if (!src[i].StartsWith(StreamInf, StringComparison.Ordinal))
+            {
+                outp.Add(src[i]);
+                continue;
+            }
+
+            int j = i + 1;
+            while (j < src.Count && (src[j].Length == 0 || src[j].StartsWith('#')))
+            {
+                j++;
+            }
+
+            if (j >= src.Count)
+            {
+                return original;   // a variant without an address: not a master playlist we understand
+            }
+
+            if (!placed)
+            {
+                outp.AddRange(extra.SelectMany(v => new[] { v.Info, v.Uri }));
+                placed = true;
+            }
+
+            i = j;
+        }
+
+        if (!placed || extra.Count == 0)
+        {
+            return original;
+        }
+
+        return string.Join('\n', outp) + "\n";
+    }
+
+    private static string MergeKeeping(string original, IEnumerable<Variant> added)
     {
         var lines = Lines(original);
         var known = new HashSet<string>(Variants(original).Select(v => v.Uri), StringComparer.Ordinal);

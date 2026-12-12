@@ -98,6 +98,20 @@ public class MasterPlaylistTests
     }
 
     [Fact]
+    public void WithoutTheOriginalVariantOnlyTheRungsAreOfferedInItsPlace()
+    {
+        var merged = MasterPlaylist.Merge(Jellyfin, new[] { Rung(4_800_000, "1280x720"), Rung(2_880_000, "854x480") }, keepOriginalVariants: false);
+        var v = MasterPlaylist.Variants(merged);
+        Assert.Equal(new long[] { 5_120_000, 3_200_000 }, v.Select(x => x.Bandwidth));
+        Assert.DoesNotContain("VideoBitrate=8000000", merged, StringComparison.Ordinal);
+        var lines = merged.Split('\n');
+        Assert.StartsWith("#EXT-X-MEDIA:TYPE=SUBTITLES", lines[1]);
+        Assert.StartsWith("#EXT-X-IMAGE-STREAM-INF", lines.Last(l => l.Length > 0));
+        Assert.Equal(Jellyfin, MasterPlaylist.Merge(Jellyfin, Array.Empty<Variant>(), keepOriginalVariants: false));
+        Assert.Equal("not a playlist", MasterPlaylist.Merge("not a playlist", new[] { Rung(4_800_000, "1280x720") }, keepOriginalVariants: false));
+    }
+
+    [Fact]
     public void AttributesAreReadWithOrWithoutQuotes()
     {
         var info = "#EXT-X-STREAM-INF:BANDWIDTH=8320000,CODECS=\"avc1.640028,mp4a.40.2\",RESOLUTION=1920x1080";

@@ -217,7 +217,14 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
                 }
             }
 
-            var merged = MasterPlaylist.Merge(text, added);
+            // Jellyfin's own variant stays when asked for, and whenever no rung could be built
+            bool keepTop = cfg.OfferCopyVariant || added.Count == 0;
+            if (!keepTop && top is not null)
+            {
+                known.RemoveAt(0);
+            }
+
+            var merged = MasterPlaylist.Merge(text, added, keepTop);
             executed.Result = new FileContentResult(Encoding.UTF8.GetBytes(merged), original.ContentType);
             var offers = MasterPlaylist.Variants(merged).Select(v => new Offer((int)(v.Bandwidth / 1000), MasterPlaylist.Attribute(v.Info, "RESOLUTION") ?? string.Empty)).ToList();
             var session = Arg<string>(context, "playSessionId") ?? string.Empty;

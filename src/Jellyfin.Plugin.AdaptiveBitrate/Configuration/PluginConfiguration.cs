@@ -51,6 +51,10 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     /// (60 s without a request) reaps it, so a player that flips back finds it still running.</summary>
     public bool StopPreviousRung { get; set; }
 
+    /// <summary>Offer Jellyfin's own top variant (often a stream copy, cut on the source's keyframes) beside the rungs.
+    /// Off: only the rungs are offered, all on the same 3 s segment grid, which AVPlayer needs to switch down.</summary>
+    public bool OfferCopyVariant { get; set; } = true;
+
     /// <summary>Écart maximal entre deux qualités voisines, en rapport de débit (0,5 : chacune a au moins la moitié du débit de celle du dessus).</summary>
     public double Step { get; set; } = 0.5;
 
