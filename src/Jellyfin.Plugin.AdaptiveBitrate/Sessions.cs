@@ -17,6 +17,10 @@ public sealed class RungParams
     /// <summary>Débit annoncé de la qualité (bits/s, audio compris).</summary>
     public long Bandwidth { get; init; }
 
+    /// <summary>Play session id this rung's URLs carry: the player's own for Jellyfin's variant, a per-rung suffix
+    /// otherwise, so each rung gets its own transcode output (Jellyfin keys output files on the play session id).</summary>
+    public string? SessionId { get; init; }
+
     /// <summary>Cette qualité correspond à ces arguments d'action (débit vidéo et copie autorisée).</summary>
     public bool Matches(IDictionary<string, object?> args)
         => Equals(Norm(Values.GetValueOrDefault("videoBitRate")), Norm(args.TryGetValue("videoBitRate", out var b) ? b : null))
@@ -66,6 +70,16 @@ public sealed class Session
 /// <summary>Lectures suivies, en mémoire bornée (les plus anciennes partent), sans rien écrire sur disque.</summary>
 public sealed class Sessions
 {
+    /// <summary>Suffix added to the play session id of each plugin rung.</summary>
+    public const string RungSuffix = "-abr";
+
+    /// <summary>The player's play session id, without a rung suffix.</summary>
+    public static string BaseId(string id)
+    {
+        int i = id.IndexOf(RungSuffix, StringComparison.Ordinal);
+        return i > 0 ? id[..i] : id;
+    }
+
     /// <summary>Lectures gardées.</summary>
     public const int Max = 64;
 
@@ -131,6 +145,8 @@ public sealed class Sessions
         {
             return null;
         }
+
+        id = BaseId(id);
 
         lock (_lock)
         {

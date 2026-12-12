@@ -11,6 +11,7 @@ using MediaBrowser.Common.Extensions;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -44,6 +45,8 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
 
     private const string ItemKey = "AdaptiveBitrate.Session";
     private const string AskedKey = "AdaptiveBitrate.Asked";
+    private readonly ITranscodeManager _transcodes;
+
     private const string FreshKey = "AdaptiveBitrate.Fresh";
     private const string SegmentKey = "AdaptiveBitrate.Segment";
 
@@ -60,8 +63,9 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
     private readonly ILogger<HlsFilter> _logger;
     private bool _warned;
 
-    public HlsFilter(ILibraryManager library, IMediaSourceManager sources, IUserManager users, INetworkManager network, SwitchLog log, Sessions sessions, ServerGuard guard, ILogger<HlsFilter> logger)
+    public HlsFilter(ILibraryManager library, IMediaSourceManager sources, IUserManager users, INetworkManager network, SwitchLog log, Sessions sessions, ServerGuard guard, ITranscodeManager transcodes, ILogger<HlsFilter> logger)
     {
+        _transcodes = transcodes;
         _guard = guard;
         _library = library;
         _sources = sources;
@@ -180,9 +184,11 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
             // paramètres de chaque qualité, la qualité de Jellyfin comprise (pour reconnaître la qualité de chaque segment)
             var top = MasterPlaylist.Variants(text).FirstOrDefault();
             var known = new List<RungParams>();
+            var baseSession = Arg<string>(context, "playSessionId");
+            int rungNo = 0;
             if (top is not null)
             {
-                var p0 = new RungParams { Bandwidth = top.Bandwidth };
+                var p0 = new RungParams { Bandwidth = top.Bandwidth, SessionId = baseSession };
                 foreach (var k in RungParams.Keys)
                 {
                     p0.Values[k] = context.ActionArguments.TryGetValue(k, out var v) ? v : null;
@@ -193,13 +199,15 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
 
             foreach (var rung in rungs)
             {
-                var values = Overrides(rung);
+                rungNo++;
+                var rungSession = string.IsNullOrEmpty(baseSession) ? null : baseSession + Sessions.RungSuffix + rungNo.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var values = Overrides(rung, rungSession);
                 var playlist = await RungPlaylist(context, d.MethodInfo, values).ConfigureAwait(false);
                 var found = playlist is null ? new List<Variant>() : MasterPlaylist.Variants(playlist);
                 added.AddRange(found);
                 if (found.Count > 0)
                 {
-                    var p = new RungParams { Bandwidth = found[0].Bandwidth };
+                    var p = new RungParams { Bandwidth = found[0].Bandwidth, SessionId = rungSession };
                     foreach (var k in RungParams.Keys)
                     {
                         p.Values[k] = values.GetValueOrDefault(k);
@@ -224,13 +232,22 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
     }
 
     /// <summary>Paramètres d'une marche : débit, taille, vidéo jamais copiée.</summary>
-    private static Dictionary<string, object?> Overrides(Rung rung) => new(StringComparer.OrdinalIgnoreCase)
+    private static Dictionary<string, object?> Overrides(Rung rung, string? session)
     {
+        var o = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
         // largeur aussi : sinon Jellyfin garde la largeur de la source et sa propre table de résolutions peut rendre une
         // marche plus basse en 1080p (mesuré : 1920x1080 à 3 Mb/s, moins net qu'un 720p)
         ["videoBitRate"] = rung.VideoBitrate, ["maxHeight"] = rung.MaxHeight, ["maxWidth"] = rung.MaxWidth > 0 ? rung.MaxWidth : null, ["width"] = null, ["height"] = null,
         ["allowVideoStreamCopy"] = false, ["enableAutoStreamCopy"] = false, ["enableAdaptiveBitrateStreaming"] = false,
-    };
+        };
+        if (!string.IsNullOrEmpty(session))
+        {
+            o["playSessionId"] = session;   // own output files, so a switch really encodes the new rung
+        }
+
+        return o;
+    }
 
     /// <summary>Requête dont les paramètres donnés sont remplacés (même écriture que les adresses de Jellyfin).</summary>
     private static QueryString WithValues(QueryString original, IReadOnlyDictionary<string, object?> values)
@@ -301,16 +318,28 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
 
             double seconds = Arg<long>(context, "actualSegmentLengthTicks") / 1e7;
             bool fresh;
+            string? previous = null;
             lock (session)
             {
                 session.Meter.Request(Arg<int>(context, "segmentId"), seconds > 0 ? seconds : 3, Now());
                 // nouvel encodage d'une marche transcodée (pas le premier segment de la lecture, pas une copie)
                 fresh = requested != session.LastRung && session.LastRung >= 0 && !session.Rungs[requested].MayCopy;
+                if (requested != session.LastRung && session.LastRung >= 0)
+                {
+                    previous = session.Rungs[session.LastRung].SessionId;
+                }
+
                 session.LastRung = requested;
             }
 
+            if (!string.IsNullOrEmpty(previous))
+            {
+                // never empty: an empty id would stop every encode of the device
+                _ = StopRung(Arg<string>(context, "deviceId") ?? string.Empty, previous);
+            }
+
             context.HttpContext.Items[ItemKey] = session;
-            _log.Requested(Arg<string>(context, "playSessionId") ?? string.Empty, (int)Math.Min(int.MaxValue, session.Rungs[requested].Bandwidth), DateTime.UtcNow);
+            _log.Requested(Sessions.BaseId(Arg<string>(context, "playSessionId") ?? string.Empty), (int)Math.Min(int.MaxValue, session.Rungs[requested].Bandwidth), DateTime.UtcNow);
             return fresh;
         }
         catch (Exception ex)
@@ -345,6 +374,18 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
         lock (session)
         {
             session.Meter.Sending(context.HttpContext.Items[SegmentKey] is int seg ? seg : -10, bytes, start, end, waited);
+        }
+    }
+
+    private async Task StopRung(string deviceId, string playSessionId)
+    {
+        try
+        {
+            await _transcodes.KillTranscodingJobs(deviceId, playSessionId, _ => true).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Adaptive Bitrate: previous rung encode not stopped");
         }
     }
 
