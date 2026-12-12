@@ -55,7 +55,11 @@ public sealed class PluginConfiguration : BasePluginConfiguration
     /// Off: only the rungs are offered, all on the same 3 s segment grid, which AVPlayer needs to switch down.</summary>
     public bool OfferCopyVariant { get; set; } = true;
 
-    /// <summary>Audio bitrate cap for every rung, in bits per second (0: keep Jellyfin's choice).
+    /// <summary>Audio bitrate cap for the highest rung, in bits per second (0: keep Jellyfin's choice). Most remote
+    /// playback sits on this rung, so it keeps the full surround rate by default.</summary>
+    public int TopRungAudioBitrate { get; set; }
+
+    /// <summary>Audio bitrate cap for every rung below the highest, in bits per second (0: keep Jellyfin's choice).
     /// Codec and channel count are left alone so players switch rungs without reconfiguring audio. Jellyfin otherwise
     /// gives every rung the source's audio rate (640 kb/s AC3 measured), which is about half of a 0.7 Mb/s rung and
     /// pushes the low rungs past what a player on a weak link will pick.</summary>

@@ -201,7 +201,7 @@ public sealed class HlsFilter : IAsyncActionFilter, IAsyncResultFilter, IOrdered
             {
                 rungNo++;
                 var rungSession = string.IsNullOrEmpty(baseSession) ? null : baseSession + Sessions.RungSuffix + rungNo.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                var values = Overrides(rung, rungSession, cfg.RungAudioBitrate);
+                var values = Overrides(rung, rungSession, rungNo == 1 ? cfg.TopRungAudioBitrate : cfg.RungAudioBitrate);   // rungs run highest first
                 var playlist = await RungPlaylist(context, d.MethodInfo, values).ConfigureAwait(false);
                 var found = playlist is null ? new List<Variant>() : MasterPlaylist.Variants(playlist);
                 added.AddRange(found);
